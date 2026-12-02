@@ -156,6 +156,45 @@
 .badge.mistura { background: var(--surface-2); color: var(--muted); }
 .badge.comb { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
 
+/* ---------- manutenção ---------- */
+.mf-manut { display: grid; gap: 14px; margin-top: 12px; }
+.mf-aviso-manut { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
+.mf-aviso-manut.bad { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
+#manutRes.bad { color: var(--danger); font-weight: 700; }
+#manutRes.warn { color: var(--warn); font-weight: 700; }
+.mf-mlista { display: grid; }
+.mf-mit { border-top: 1px solid var(--border); padding: 12px 0; display: grid; gap: 6px; }
+.mf-mit:first-child { border-top: 0; padding-top: 0; }
+.mf-mit .topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mf-mit .nome { font-weight: 800; font-size: 15px; min-width: 0; }
+.mf-mit .sub { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; display: grid; gap: 2px; }
+.mf-mit .sub b { color: var(--text); }
+.mf-mit .ops { display: flex; gap: 16px; }
+.mf-prog { height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.mf-prog i { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
+.mf-mit.breve .mf-prog i { background: var(--warn); }
+.mf-mit.atrasado .mf-prog i { background: var(--danger); }
+.badge.m-ok { background: var(--accent-soft); color: var(--accent-strong); }
+.badge.m-breve { background: var(--warn-soft); color: var(--warn); }
+.badge.m-atrasado { background: var(--danger-soft); color: var(--danger); }
+.badge.m-sem { background: var(--surface-2); color: var(--muted); }
+.badge.m-ok, .badge.m-breve, .badge.m-atrasado, .badge.m-sem { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; }
+.mf-sub { border: 1px solid var(--border); border-radius: 12px; }
+.mf-sub-sum { display: flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 14px; font-weight: 800; font-size: 15px; cursor: pointer; list-style: none; border-radius: 12px; }
+.mf-sub-sum::-webkit-details-marker { display: none; }
+.mf-sub-sum.primary { background: var(--accent); color: #fff; }
+.mf-sub[open] > .mf-sub-sum { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.mf-sub-c { display: grid; gap: 12px; padding: 14px; }
+.mf-fields .span2 { grid-column: 1 / -1; }
+.mf-ihist-t { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.mf-ihist-t h3 { margin: 0; font-size: 15px; }
+.mf-irow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 14px; }
+.mf-irow:first-child { border-top: 0; }
+.mf-irow .t { display: grid; gap: 1px; min-width: 0; }
+.mf-irow .t span { font-size: 12px; color: var(--muted); }
+.mf-irow .ops { display: flex; gap: 14px; flex: none; }
+.mf-row .valor { font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
 @media (max-width: 380px) {
   .mf-fuel .big { font-size: 27px; }
   .mf-shot { min-height: 112px; }

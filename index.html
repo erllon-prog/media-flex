@@ -15,7 +15,7 @@
   <link rel="icon" href="icon-192.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="stylesheet" href="../comum/nucleo.css?v=1">
-  <link rel="stylesheet" href="app.css?v=9">
+  <link rel="stylesheet" href="app.css?v=10">
 </head>
 <body>
   <section id="view-app" hidden>
@@ -36,6 +36,7 @@
     <main class="content">
       <button type="button" id="novos-aviso" class="convite-aviso" hidden></button>
       <button type="button" id="convite-aviso" class="convite-aviso" hidden></button>
+      <button type="button" id="manut-aviso" class="convite-aviso mf-aviso-manut" hidden></button>
 
       <!-- PLACAR -->
       <section class="card mf-painel" aria-labelledby="t-placar">
@@ -105,6 +106,57 @@
         <div class="mf-head"><h2 id="t-hist" class="mf-h2">Histórico</h2><span class="muted small" id="histCount"></span></div>
         <div class="mf-lista" id="lista"></div>
       </section>
+      <!-- MANUTENÇÃO -->
+      <section class="card mf-painel" id="manut-card" aria-labelledby="t-manut">
+        <details id="manut">
+          <summary class="mf-sum"><h2 id="t-manut" class="mf-h2">Manutenção</h2><span class="small muted" id="manutRes"></span></summary>
+          <div class="mf-manut">
+            <p class="mf-msg bad" id="manutErro" hidden></p>
+            <div id="manut-lista" class="mf-mlista"></div>
+
+            <details id="manut-form-det" class="mf-sub">
+              <summary class="mf-sub-sum primary">+ Registrar serviço</summary>
+              <div class="mf-sub-c">
+                <label>Serviço<select id="m-item"></select></label>
+                <label id="m-nome-l" hidden>Qual serviço?<input id="m-nome" maxlength="60" autocomplete="off" placeholder="ex.: Troca de bateria"></label>
+                <div class="mf-fields">
+                  <label>Data<input id="m-data" type="date"></label>
+                  <label>KM no painel<input id="m-km" inputmode="numeric" autocomplete="off" placeholder="0"></label>
+                  <label>Valor (R$)<input id="m-valor" inputmode="decimal" autocomplete="off" placeholder="0,00"></label>
+                  <label>Oficina<input id="m-local" maxlength="80" autocomplete="off" placeholder="opcional"></label>
+                </div>
+                <label>Observação<input id="m-obs" maxlength="300" autocomplete="off" placeholder="opcional (ex.: óleo 5W-30 dexos)"></label>
+                <p class="mf-msg" id="manutMsg" hidden></p>
+                <div class="sheet-foot mf-acoes">
+                  <button type="button" class="btn" id="m-cancelar">Cancelar</button>
+                  <button type="button" class="btn primary" id="m-salvar">Salvar serviço</button>
+                </div>
+              </div>
+            </details>
+
+            <details id="manut-itens-det" class="mf-sub">
+              <summary class="mf-sub-sum">Itens e intervalos</summary>
+              <div class="mf-sub-c">
+                <p class="muted small">O app avisa quando o KM ou o prazo de cada item estiver chegando. Vale o que vencer primeiro. Os intervalos são só uma sugestão: confira no manual do seu carro.</p>
+                <div id="m-itens-lista"></div>
+                <div class="mf-fields">
+                  <label class="span2">Item<input id="i-nome" maxlength="60" autocomplete="off" placeholder="ex.: Filtro de combustível"></label>
+                  <label>A cada (km)<input id="i-km" inputmode="numeric" autocomplete="off" placeholder="10000"></label>
+                  <label>ou a cada (meses)<input id="i-meses" inputmode="numeric" autocomplete="off" placeholder="12"></label>
+                </div>
+                <p class="mf-msg" id="itemMsg" hidden></p>
+                <div class="sheet-foot mf-acoes">
+                  <button type="button" class="btn" id="i-cancelar" hidden>Cancelar</button>
+                  <button type="button" class="btn primary" id="i-salvar">Adicionar item</button>
+                </div>
+              </div>
+            </details>
+
+            <div id="manut-hist"></div>
+          </div>
+        </details>
+      </section>
+
       <!-- RODAS TROCADAS (ajuste do odômetro) -->
       <section class="card mf-painel" aria-labelledby="t-rodas">
         <details id="rodas">
@@ -139,6 +191,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../comum/config.js?v=1"></script>
   <script src="../comum/nucleo.js?v=1"></script>
-  <script src="app.js?v=9"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>

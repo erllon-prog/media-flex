@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const VERSAO = 9;
+  const VERSAO = 10;
 
   // ---------------------------------------------------------------- núcleo comum (login, amigos, usuários, avisos)
   const nucleo = Nucleo.iniciar({
@@ -15,17 +15,17 @@
     textoPrimeiraVez: "Primeira vez? É só entrar com o Google. Se você já usa o app Contas, é o mesmo login.",
     amigosTexto: "Seus amigos são os mesmos do app <b>Contas</b>. No Média Flex cada um vê só os próprios abastecimentos.",
     novidades: {
-      id: "media-flex-8",
-      titulo: "Tela mais limpa",
+      id: "media-flex-10",
+      titulo: "Manutenção do carro",
       itens: [
-        "A <b>média já vem corrigida</b> pelo pneu e fica em destaque. Os números do painel viraram detalhe.",
-        "O resultado fica no topo, o formulário abre no botão <b>+ Novo abastecimento</b> e cada registro do histórico abre com um toque."
+        "Novo cartão <b>Manutenção</b>: acompanhe óleo, filtros, freios e pneus. O app avisa quando o <b>KM ou o prazo</b> estiver chegando.",
+        "Registre cada serviço com data, KM, valor e oficina, e veja quanto gastou nos últimos 12 meses."
       ],
-      dica: "O ajuste do pneu está no fim da página."
+      dica: "Toque em Manutenção → Usar itens sugeridos para começar."
     },
     novidadesAlvo: ".content",
     aoEntrar() { carregar(); },
-    aoSair() { entries = []; cfg = { fator: 1, kmTroca: null }; fillRodas(); loaded = false; resetForm(); msg(); render(); },
+    aoSair() { entries = []; cfg = { fator: 1, kmTroca: null }; fillRodas(); loaded = false; itens = []; servicos = []; manutLoaded = false; manutErro = null; resetForm(); msg(); resetServ(); resetItem(); render(); },
     aoVoltar() { carregar(); }
   });
   const sb = nucleo.sb;
@@ -109,6 +109,7 @@
     renderPlacar(segs.filter((s) => inPeriod(s.data)), sorted);
     renderLista(sorted, byId);
     renderExplica(segs);
+    renderManut();
   }
   function renderPlacar(segs, sorted) {
     const el = $("#placar");
@@ -220,7 +221,7 @@
       sb.from("abastecimentos").select("id,data,km,litros,total,preco_litro,comb,cheio").order("km", { ascending: true }),
       sb.from("media_config").select("fator,km_troca").maybeSingle()
     ]);
-    loaded = true;
+    loaded = true; carregarManut();
     if (!c.error && c.data) cfg = { fator: Number(c.data.fator) || 1, kmTroca: c.data.km_troca == null ? null : Number(c.data.km_troca) };
     fillRodas();
     if (error) { msg(erroTexto("carregar o histórico", error), "bad"); render(); return; }
@@ -458,12 +459,244 @@
   $("#g-painel").onchange = (e) => { ler("painel", e.target.files[0]); e.target.value = ""; };
   $("#g-nota").onchange = (e) => { ler("nota", e.target.files[0]); e.target.value = ""; };
 
+  // ---------------------------------------------------------------- manutenção do carro
+  // Itens (o que acompanhar e de quanto em quanto km/meses) e serviços feitos. O KM é sempre o do painel,
+  // o mesmo que a oficina anota, então não leva o fator do pneu. Vence o que chegar primeiro: km ou prazo.
+  const esc = nucleo.esc;
+  const SUGESTOES = [
+    { nome: "Óleo e filtro de óleo", km: 10000, meses: 12 },
+    { nome: "Filtro de ar do motor", km: 20000, meses: 24 },
+    { nome: "Filtro do ar-condicionado", km: 10000, meses: 12 },
+    { nome: "Fluido de freio", km: null, meses: 24 },
+    { nome: "Alinhamento e balanceamento", km: 10000, meses: null },
+    { nome: "Rodízio dos pneus", km: 10000, meses: null },
+    { nome: "Pastilhas de freio", km: 30000, meses: null }
+  ];
+  const AVISO_KM = 1000, AVISO_DIAS = 30;
+  let itens = [], servicos = [], manutLoaded = false, manutErro = null, editServ = null, editItem = null, pendM = null, pendMTimer = null, warnedM = null;
+
+  const parseD = (s) => { const [y, m, d] = s.split("-").map(Number); return Date.UTC(y, m - 1, d, 12); };
+  const diasEntre = (a, b) => Math.round((parseD(b) - parseD(a)) / 86400000);
+  function addMeses(s, n) {
+    const [y, m, d] = s.split("-").map(Number), t = (m - 1) + n, yy = y + Math.floor(t / 12), mm = ((t % 12) + 12) % 12;
+    const ult = new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate();
+    return `${yy}-${String(mm + 1).padStart(2, "0")}-${String(Math.min(d, ult)).padStart(2, "0")}`;
+  }
+  const fPrazo = (dias) => { const a = Math.abs(dias); return a >= 60 ? `${Math.round(a / 30.44)} meses` : `${a} ${a === 1 ? "dia" : "dias"}`; };
+  const regraTxt = (it) => [it.km && `${fKm(it.km)} km`, it.meses && `${it.meses} ${it.meses === 1 ? "mês" : "meses"}`].filter(Boolean).join(" ou ");
+
+  // maior KM conhecido: abastecimentos e serviços
+  function kmAtual() {
+    let k = 0; for (const e of entries) k = Math.max(k, e.km); for (const s of servicos) if (s.km) k = Math.max(k, s.km);
+    return k || null;
+  }
+  function statusItem(it) {
+    const regs = servicos.filter((s) => s.itemId === it.id).sort((a, b) => a.data < b.data ? 1 : a.data > b.data ? -1 : (b.km || 0) - (a.km || 0));
+    const last = regs[0]; if (!last) return { it, estado: "sem", last: null };
+    const kmA = kmAtual(), h = hoje();
+    const proxKm = it.km && last.km != null ? last.km + it.km : null, proxData = it.meses ? addMeses(last.data, it.meses) : null;
+    const faltaKm = proxKm != null && kmA != null ? proxKm - kmA : null, faltaDias = proxData ? diasEntre(h, proxData) : null;
+    const fr = []; if (faltaKm != null) fr.push(1 - faltaKm / it.km); if (faltaDias != null) fr.push(1 - faltaDias / (it.meses * 30.44));
+    if (!fr.length) return { it, estado: "sem", last };
+    const atrasado = (faltaKm != null && faltaKm < 0) || (faltaDias != null && faltaDias < 0);
+    const breve = !atrasado && ((faltaKm != null && faltaKm <= AVISO_KM) || (faltaDias != null && faltaDias <= AVISO_DIAS));
+    return { it, last, proxKm, proxData, faltaKm, faltaDias, uso: Math.max(...fr), estado: atrasado ? "atrasado" : breve ? "breve" : "ok" };
+  }
+  const ORDEM = { atrasado: 0, breve: 1, ok: 2, sem: 3 };
+  const statusTodos = () => itens.map(statusItem).sort((a, b) => ORDEM[a.estado] - ORDEM[b.estado] || (b.uso || 0) - (a.uso || 0) || a.it.nome.localeCompare(b.it.nome, "pt-BR"));
+
+  function renderManut() {
+    const lista = $("#manut-lista"); if (!lista) return;
+    const erro = $("#manutErro"); erro.hidden = !manutErro; erro.textContent = manutErro || "";
+    const res = $("#manutRes"), aviso = $("#manut-aviso");
+    res.className = "small muted"; aviso.hidden = true;
+    renderSelectItem();
+    if (manutErro || !manutLoaded) { lista.innerHTML = ""; $("#m-itens-lista").innerHTML = ""; $("#manut-hist").innerHTML = ""; res.textContent = manutErro ? "indisponível" : ""; return; }
+
+    const sts = statusTodos(), atr = sts.filter((x) => x.estado === "atrasado"), bre = sts.filter((x) => x.estado === "breve");
+    if (!itens.length) { res.textContent = "configurar"; }
+    else if (atr.length) { res.textContent = `${atr.length} atrasado${atr.length > 1 ? "s" : ""}`; res.className = "small bad"; }
+    else if (bre.length) { res.textContent = `${bre.length} em breve`; res.className = "small warn"; }
+    else if (sts.every((x) => x.estado === "sem")) res.textContent = "sem registros";
+    else res.textContent = "tudo em dia";
+
+    if (atr.length || bre.length) {
+      const base = atr.length
+        ? (atr.length === 1 ? `Manutenção atrasada: ${atr[0].it.nome}` : `${atr.length} itens de manutenção atrasados`) + (bre.length ? ` (+${bre.length} em breve)` : "")
+        : (bre.length === 1 ? `Manutenção em breve: ${bre[0].it.nome}` : `${bre.length} itens de manutenção chegando`);
+      aviso.textContent = base; aviso.classList.toggle("bad", !!atr.length); aviso.hidden = false;
+    }
+
+    if (!itens.length) {
+      lista.innerHTML = `<div class="mf-empty"><p>Acompanhe óleo, filtros, freios e pneus: o app avisa quando o KM ou o prazo estiver chegando.</p>
+        <button type="button" class="btn" data-sugestoes>Usar itens sugeridos</button>
+        <p class="small muted">São intervalos comuns, que você pode ajustar. Confira no manual do carro.</p></div>`;
+    } else {
+      const badge = { atrasado: "Atrasado", breve: "Em breve", ok: "Em dia", sem: "Sem registro" };
+      lista.innerHTML = sts.map((st) => {
+        const it = st.it; let sub;
+        if (st.estado === "sem") sub = `<span>A cada ${regraTxt(it)}. ${st.last ? "Falta o KM do último serviço para calcular." : "Registre o último serviço feito para começar a contar."}</span>`;
+        else {
+          const p = [];
+          if (st.proxKm != null) p.push(st.faltaKm < 0 ? `<b>${fKm(st.proxKm)} km</b> (passou ${fKm(-st.faltaKm)} km)` : `<b>${fKm(st.proxKm)} km</b> (faltam ${fKm(st.faltaKm)} km)`);
+          if (st.proxData) p.push(st.faltaDias < 0 ? `<b>${fData(st.proxData)}</b> (venceu há ${fPrazo(st.faltaDias)})` : `<b>${fData(st.proxData)}</b> (${st.faltaDias === 0 ? "hoje" : "faltam " + fPrazo(st.faltaDias)})`);
+          sub = `<span>Próxima: ${p.join(" ou ")}</span><span>Última: ${fData(st.last.data)}${st.last.km != null ? ` · ${fKm(st.last.km)} km` : ""}</span>`;
+        }
+        const w = st.estado === "sem" ? 0 : Math.max(2, Math.min(100, Math.round(st.uso * 100)));
+        return `<div class="mf-mit ${st.estado}"><div class="topo"><span class="nome">${esc(it.nome)}</span><span class="badge m-${st.estado}">${badge[st.estado]}</span></div>
+          ${st.estado === "sem" ? "" : `<div class="mf-prog" role="img" aria-label="${w}% do intervalo usado"><i style="width:${w}%"></i></div>`}
+          <div class="sub">${sub}</div><div class="ops"><button type="button" class="link" data-fiz="${it.id}">Registrar serviço</button></div></div>`;
+      }).join("");
+    }
+
+    $("#m-itens-lista").innerHTML = itens.length ? itens.map((it) => `<div class="mf-irow"><div class="t"><b>${esc(it.nome)}</b><span>a cada ${regraTxt(it)}</span></div>
+      <div class="ops"><button type="button" class="link" data-iedit="${it.id}">Editar</button><button type="button" class="link danger" data-idel="${it.id}">${pendM === "i:" + it.id ? "Toque de novo" : "Excluir"}</button></div></div>`).join("")
+      : `<button type="button" class="btn" data-sugestoes>Usar itens sugeridos</button>`;
+
+    const hist = [...servicos].sort((a, b) => a.data < b.data ? 1 : a.data > b.data ? -1 : (b.km || 0) - (a.km || 0)), h = hoje();
+    const gasto12 = hist.filter((s) => s.valor && diasEntre(s.data, h) <= 365 && diasEntre(s.data, h) >= 0).reduce((a, s) => a + s.valor, 0);
+    $("#manut-hist").innerHTML = `<div class="mf-ihist-t"><h3>Serviços feitos</h3><span class="small muted">${hist.length ? (gasto12 ? `Últimos 12 meses: <b>${fR(gasto12)}</b>` : `${hist.length} ${hist.length === 1 ? "registro" : "registros"}`) : ""}</span></div>
+      ${hist.length ? `<div class="mf-lista">${hist.map((s) => `<details class="mf-row"${pendM === "s:" + s.id ? " open" : ""}>
+        <summary><span class="l"><b>${fData(s.data)}</b><span>${esc(s.nome)}</span><span class="sub">${s.km != null ? fKm(s.km) + " km" : "sem KM"}${s.local ? " · " + esc(s.local) : ""}</span></span>
+          <span class="valor">${s.valor != null ? fR(s.valor) : ""}</span></summary>
+        <div class="mf-det">${s.obs ? `<span>${esc(s.obs)}</span>` : ""}
+          <div class="ops"><button type="button" class="link" data-sedit="${s.id}">Editar</button><button type="button" class="link danger" data-sdel="${s.id}">${pendM === "s:" + s.id ? "Toque de novo para excluir" : "Excluir"}</button></div></div>
+      </details>`).join("")}</div>` : `<p class="small muted" style="margin:0">Os serviços que você registrar aparecem aqui, do mais recente para o mais antigo.</p>`}`;
+  }
+
+  function renderSelectItem() {
+    const sel = $("#m-item"), prev = sel.value;
+    sel.innerHTML = itens.map((it) => `<option value="${it.id}">${esc(it.nome)}</option>`).join("") + `<option value="">Outro serviço…</option>`;
+    sel.value = [...sel.options].some((o) => o.value === prev) ? prev : (itens[0] ? itens[0].id : "");
+    $("#m-nome-l").hidden = sel.value !== "";
+  }
+  $("#m-item").onchange = () => { $("#m-nome-l").hidden = $("#m-item").value !== ""; };
+
+  async function carregarManut() {
+    if (!nucleo.user) return;
+    const [a, b] = await Promise.all([
+      sb.from("manut_itens").select("id,nome,km_intervalo,meses_intervalo").order("criado_em", { ascending: true }),
+      sb.from("manutencoes").select("id,item_id,nome,data,km,valor,local,obs").order("data", { ascending: false })
+    ]);
+    manutLoaded = true; const err = a.error || b.error;
+    if (err) {
+      manutErro = err.code === "42P01" || err.code === "PGRST205" || /schema cache|does not exist|manut_itens|manutencoes/i.test(err.message || "")
+        ? "A manutenção ainda não foi ativada no banco. Rode o arquivo supabase/migracao-manutencao.sql no SQL Editor do Supabase."
+        : erroTexto("carregar a manutenção", err);
+      itens = []; servicos = [];
+    } else {
+      manutErro = null;
+      itens = a.data.map((r) => ({ id: r.id, nome: r.nome, km: r.km_intervalo, meses: r.meses_intervalo }));
+      servicos = b.data.map((r) => ({ id: r.id, itemId: r.item_id, nome: r.nome, data: r.data, km: r.km, valor: r.valor == null ? null : Number(r.valor), local: r.local, obs: r.obs }));
+    }
+    renderManut();
+  }
+
+  function manutMsg(text, kind) { const m = $("#manutMsg"); if (!text) { m.hidden = true; return; } m.textContent = text; m.className = "mf-msg " + kind; m.hidden = false; }
+  function itemMsg(text, kind) { const m = $("#itemMsg"); if (!text) { m.hidden = true; return; } m.textContent = text; m.className = "mf-msg " + kind; m.hidden = false; }
+  function pedirDeNovo(chave) { pendM = chave; clearTimeout(pendMTimer); pendMTimer = setTimeout(() => { pendM = null; renderManut(); }, 4000); renderManut(); }
+  function abrirManut(el) { $("#manut").open = true; (el || $("#manut-card")).scrollIntoView({ behavior: "smooth", block: "start" }); }
+
+  // ---- serviço feito
+  function resetServ() {
+    editServ = null; warnedM = null; manutMsg();
+    $("#m-data").value = hoje(); $("#m-km").value = kmAtual() || ""; ["valor", "local", "obs", "nome"].forEach((k) => { $("#m-" + k).value = ""; });
+    $("#m-salvar").textContent = "Salvar serviço"; renderSelectItem();
+  }
+  function abrirServ(itemId, serv) {
+    resetServ();
+    if (serv) {
+      editServ = serv.id; $("#m-item").value = serv.itemId && itens.some((i) => i.id === serv.itemId) ? serv.itemId : "";
+      $("#m-nome").value = serv.nome; $("#m-data").value = serv.data; $("#m-km").value = serv.km ?? "";
+      $("#m-valor").value = serv.valor == null ? "" : toField(serv.valor, 2); $("#m-local").value = serv.local || ""; $("#m-obs").value = serv.obs || "";
+      $("#m-salvar").textContent = "Salvar alteração"; manutMsg(`Editando o serviço de ${fData(serv.data)}.`, "warn");
+    } else if (itemId) $("#m-item").value = itemId;
+    $("#m-nome-l").hidden = $("#m-item").value !== "";
+    $("#manut-form-det").open = true; abrirManut($("#manut-form-det"));
+  }
+  $("#m-cancelar").onclick = () => { resetServ(); $("#manut-form-det").open = false; };
+  $("#m-salvar").onclick = async () => {
+    if (!nucleo.user) return manutMsg("Entre com sua conta para salvar.", "bad");
+    const itemId = $("#m-item").value || null, it = itens.find((x) => x.id === itemId), nome = it ? it.nome : $("#m-nome").value.trim();
+    if (!nome) return manutMsg("Diga qual foi o serviço.", "bad");
+    const data = $("#m-data").value; if (!data) return manutMsg("Informe a data do serviço.", "bad");
+    if (data > hoje()) return manutMsg("A data está no futuro. Confira.", "bad");
+    const kmRaw = $("#m-km").value.trim(), km = kmRaw ? kmParse(kmRaw) : null; if (kmRaw && km == null) return manutMsg("KM inválido.", "bad");
+    if (it && it.km && !it.meses && km == null) return manutMsg("Para esse item, informe o KM do painel no dia do serviço.", "bad");
+    const vRaw = $("#m-valor").value.trim(), valor = vRaw ? (/^[0.,\s]*$/.test(vRaw) ? 0 : dec(vRaw)) : null; if (vRaw && valor == null) return manutMsg("Valor inválido.", "bad");
+    const kmA = kmAtual();
+    if (km && kmA && km > kmA + 2000 && warnedM !== km) { warnedM = km; return manutMsg(`São ${fKm(km - kmA)} km a mais que o último KM conhecido (${fKm(kmA)}). Se estiver certo, toque em Salvar de novo.`, "warn"); }
+    const row = { item_id: itemId, nome, data, km, valor: valor == null ? null : +valor.toFixed(2), local: $("#m-local").value.trim() || null, obs: $("#m-obs").value.trim() || null, atualizado_em: new Date().toISOString() };
+    const btn = $("#m-salvar"); btn.disabled = true; const eraEdicao = !!editServ;
+    const { error } = await (eraEdicao ? sb.from("manutencoes").update(row).eq("id", editServ) : sb.from("manutencoes").insert(row));
+    btn.disabled = false;
+    if (error) return manutMsg(erroTexto("salvar o serviço", error), "bad");
+    resetServ(); $("#manut-form-det").open = false; nucleo.toast(eraEdicao ? "Serviço alterado." : "Serviço salvo."); carregarManut();
+  };
+
+  // ---- itens e intervalos
+  function resetItem() { editItem = null; ["nome", "km", "meses"].forEach((k) => { $("#i-" + k).value = ""; }); $("#i-salvar").textContent = "Adicionar item"; $("#i-cancelar").hidden = true; itemMsg(); }
+  $("#i-cancelar").onclick = resetItem;
+  $("#i-salvar").onclick = async () => {
+    if (!nucleo.user) return itemMsg("Entre com sua conta para salvar.", "bad");
+    const nome = $("#i-nome").value.trim(); if (!nome) return itemMsg("Dê um nome ao item.", "bad");
+    const kmRaw = $("#i-km").value.trim(), mRaw = $("#i-meses").value.trim();
+    const km = kmRaw ? kmParse(kmRaw) : null, meses = mRaw ? parseInt(mRaw.replace(/\D/g, ""), 10) : null;
+    if (kmRaw && (!km || km > 500000)) return itemMsg("KM do intervalo inválido.", "bad");
+    if (mRaw && (!meses || meses > 120)) return itemMsg("Prazo em meses inválido (1 a 120).", "bad");
+    if (!km && !meses) return itemMsg("Informe o intervalo em km, em meses ou nos dois.", "bad");
+    const btn = $("#i-salvar"); btn.disabled = true; const eraEdicao = !!editItem, id = editItem;
+    const row = { nome, km_intervalo: km, meses_intervalo: meses };
+    let { error } = await (eraEdicao ? sb.from("manut_itens").update(row).eq("id", id) : sb.from("manut_itens").insert(row));
+    if (!error && eraEdicao) ({ error } = await sb.from("manutencoes").update({ nome }).eq("item_id", id)); // serviços antigos acompanham o novo nome
+    btn.disabled = false;
+    if (error) return itemMsg(erroTexto("salvar o item", error), "bad");
+    resetItem(); nucleo.toast(eraEdicao ? "Item alterado." : "Item adicionado."); carregarManut();
+  };
+  async function usarSugestoes(btn) {
+    if (!nucleo.user) return; btn.disabled = true;
+    const t0 = Date.now(), rows = SUGESTOES.map((s, i) => ({ nome: s.nome, km_intervalo: s.km, meses_intervalo: s.meses, criado_em: new Date(t0 + i).toISOString() }));
+    const { error } = await sb.from("manut_itens").insert(rows); btn.disabled = false;
+    if (error) { manutErro = erroTexto("criar os itens", error); renderManut(); return; }
+    nucleo.toast("Itens criados. Registre o último serviço de cada um para começar a contar."); carregarManut();
+  }
+
+  // ---- cliques nas listas
+  $("#manut-card").addEventListener("click", async (ev) => {
+    const t = ev.target;
+    const fiz = t.closest("[data-fiz]"), sug = t.closest("[data-sugestoes]"), ie = t.closest("[data-iedit]"), idl = t.closest("[data-idel]"), se = t.closest("[data-sedit]"), sd = t.closest("[data-sdel]");
+    if (fiz) return abrirServ(fiz.dataset.fiz);
+    if (sug) return usarSugestoes(sug);
+    if (se) { const s = servicos.find((x) => x.id === se.dataset.sedit); if (s) abrirServ(null, s); return; }
+    if (ie) {
+      const it = itens.find((x) => x.id === ie.dataset.iedit); if (!it) return; resetItem(); editItem = it.id;
+      $("#i-nome").value = it.nome; $("#i-km").value = it.km ?? ""; $("#i-meses").value = it.meses ?? "";
+      $("#i-salvar").textContent = "Salvar item"; $("#i-cancelar").hidden = false; itemMsg(`Editando: ${it.nome}.`, "warn");
+      $("#i-nome").scrollIntoView({ behavior: "smooth", block: "center" }); return;
+    }
+    if (idl) {
+      const chave = "i:" + idl.dataset.idel; if (pendM !== chave) return pedirDeNovo(chave);
+      pendM = null; clearTimeout(pendMTimer);
+      const { error } = await sb.from("manut_itens").delete().eq("id", idl.dataset.idel);
+      if (error) return itemMsg(erroTexto("excluir o item", error), "bad");
+      if (editItem === idl.dataset.idel) resetItem(); nucleo.toast("Item excluído. Os serviços já feitos continuam no histórico."); return carregarManut();
+    }
+    if (sd) {
+      const chave = "s:" + sd.dataset.sdel; if (pendM !== chave) return pedirDeNovo(chave);
+      pendM = null; clearTimeout(pendMTimer);
+      const { error } = await sb.from("manutencoes").delete().eq("id", sd.dataset.sdel);
+      if (error) return manutMsg(erroTexto("excluir o serviço", error), "bad");
+      if (editServ === sd.dataset.sdel) resetServ(); nucleo.toast("Serviço excluído."); carregarManut();
+    }
+  });
+  $("#manut-aviso").onclick = () => abrirManut();
+
   // ---------------------------------------------------------------- menu
   $("#menu-btn").addEventListener("click", (e) => { e.stopPropagation(); $("#menu").hidden = !$("#menu").hidden; });
   document.addEventListener("click", (e) => { if (!e.target.closest("#menu")) $("#menu").hidden = true; });
 
   // ---------------------------------------------------------------- início
-  $("#f-data").value = hoje();
+  $("#f-data").value = hoje(); $("#m-data").value = hoje();
   render();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   nucleo.comecar();

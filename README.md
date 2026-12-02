@@ -15,6 +15,17 @@ Mesmo esquema do app de contas: GitHub Pages (repositório público) + Supabase 
 - **R$/km** = último preço por litro pago ÷ média km/L. O mais barato ganha o selo "compensa".
 - **Ponto de equilíbrio do seu carro** = km/L do etanol ÷ km/L da gasolina. Substitui a regra genérica dos 70%.
 
+## Manutenção do carro (v10)
+
+Cartão **Manutenção** (abaixo do histórico, fechado por padrão). Mostra o que está atrasado ou chegando e guarda o histórico de serviços.
+
+- **Itens e intervalos**: cada item tem um intervalo em km, em meses ou nos dois (ex.: óleo a cada 10.000 km ou 12 meses). Vale o que vencer primeiro. O botão **Usar itens sugeridos** cria uma lista inicial (óleo, filtros, fluido de freio, alinhamento, rodízio, pastilhas); os valores são só sugestão, confira no manual do carro e ajuste em **Itens e intervalos**.
+- **Registrar serviço**: item (ou "Outro serviço"), data, KM do painel, valor, oficina e observação. O último serviço de cada item define o próximo vencimento.
+- **Status**: *Em dia*, *Em breve* (faltam até 1.000 km ou 30 dias) e *Atrasado*, com barra de progresso. Quando há item atrasado ou chegando, aparece um aviso no topo da tela; o resumo também fica ao lado do título do cartão.
+- O KM atual é o maior KM conhecido entre abastecimentos e serviços. O KM é o do **painel** (o mesmo que a oficina anota), sem o fator do pneu.
+- Mostra o gasto com manutenção dos últimos 12 meses. Excluir um item mantém os serviços já feitos no histórico.
+- Banco: `supabase/migracao-manutencao.sql` cria `manut_itens` e `manutencoes` com RLS (cada um vê só os seus). Sem rodar o SQL, o cartão avisa que falta ativar.
+
 ## Publicar (uma vez)
 
 1. **Tabela**: no Supabase do app de contas, abra o SQL Editor e rode `supabase/schema.sql`.
